@@ -116,6 +116,11 @@ GEM
       activesupport (>= 6.0.0)
     anonymous_loader (0.1.5)
       version_gem (~> 1.1, >= 1.1.17)
+    appmap (1.1.1)
+      activesupport
+      method_source
+      rack
+      reverse_markdown
     ast (2.4.3)
     auth-sanitizer (0.2.5)
       version_gem (~> 1.1, >= 1.1.16)
@@ -833,6 +838,7 @@ DEPENDENCIES
   addressable
   afm
   annotaterb
+  appmap
   aws-sdk-bedrockruntime
   aws-sdk-mediaconvert
   aws-sdk-s3
@@ -1007,6 +1013,7 @@ CHECKSUMS
   afm (1.0.1) sha256=4fc98c6ea9cad60c25ae12bad517513b0d6fdbedc099e25be88bf47977b7d879
   annotaterb (4.25.0) sha256=1c7a4c43d6afe3eb460731289ea8c831e9d864ce2f57897b5e1c749c1dd4ed89
   anonymous_loader (0.1.5) sha256=c96a4a1b5f49f320037fae63e931ac15b3823686e4f0ee6f24f75a0ade4227cb
+  appmap (1.1.1) sha256=c1b29aa2540b8aba7b003db70e38775c0542c1d3692c0e3b8bd216e76baa8d7d
   ast (2.4.3) sha256=954615157c1d6a382bc27d690d973195e79db7f55e9765ac7c481c60bdb4d383
   auth-sanitizer (0.2.5) sha256=eec0f5ee354931a1431be6f7025bc38d03db1731a2185726cbe6248e49bee177
   aws-eventstream (1.4.1) sha256=ceb6a99c61df4bb00344e54aed0351574beca24f87a0d1487d1d2ed80929ce96

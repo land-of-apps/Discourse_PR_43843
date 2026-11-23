@@ -1,0 +1,10 @@
+name: discourse
+language: ruby
+appmap_dir: tmp/appmap
+packages:
+- path: app/controllers/topics_controller.rb
+- path: lib/markdown_endpoint
+- path: lib/guardian.rb
+- path: lib/guardian
+- path: lib/topic_view.rb
+- path: app/models/user.rb

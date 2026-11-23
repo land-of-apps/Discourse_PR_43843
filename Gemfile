@@ -320,3 +320,5 @@ gem "hashery", require: false
 gem "ttfunk", require: false
 gem "afm", require: false
 gem "pdf-reader", require: false
+
+gem "appmap", group: :test

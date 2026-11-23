@@ -62,10 +62,10 @@ module MarkdownEndpoint
       @post_number.present?
     end
 
+    # Use the forum's usual rule (the same one the topic page uses), so the
+    # Markdown view and the normal page agree on who may see whispers.
     def can_see_whispers?
-      user = @guardian.user
-      allowed_group_ids = SiteSetting.whispers_allowed_groups_map
-      user && allowed_group_ids.present? && user.group_users.exists?(group_id: allowed_group_ids)
+      @guardian.can_see_whispers?(@topic)
     end
 
     def header(visible_post_count)

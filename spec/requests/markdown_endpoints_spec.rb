@@ -1021,7 +1021,7 @@ RSpec.describe "Markdown endpoints" do
     )
   end
 
-  it "filters whispers according to the configured groups, including for admins" do
+  it "filters whispers according to the configured groups, the same as the topic page" do
     whisper_group = Fabricate(:group)
     member = Fabricate(:user)
     whisper_group.add(member)
@@ -1038,7 +1038,12 @@ RSpec.describe "Markdown endpoints" do
     get "/t/#{topic.slug}/#{topic.id}.md"
     expect(response.body).not_to include(whisper.raw)
 
+    # Administrators may always see whispers on the topic page; the Markdown view agrees.
     sign_in(Fabricate(:admin))
+    get "/t/#{topic.slug}/#{topic.id}.md"
+    expect(response.body).to include(whisper.raw)
+
+    sign_in(Fabricate(:user))
     get "/t/#{topic.slug}/#{topic.id}.md"
     expect(response.body).not_to include(whisper.raw)
 

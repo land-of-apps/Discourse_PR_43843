@@ -1,0 +1,139 @@
+meta:
+  title: 'Discourse PR 43843: a staff note the plain-text view hides'
+  description: What pull request 43843 adds, how we checked it in Docker with AppMap, the one finding, the recorded code flow before and after a one-line fix, and the question to accept it.
+  loop: false
+  view: embed
+  notes: 'Analysis run Nov 23, 2026 on discourse/discourse main (e077161) in the discourse_test Docker image, real Postgres and Redis, with getappmap/skills appmap-analyze (beta). Four scenario tests in spec/requests/appmap_markdown_whispers_spec.rb; two fail before the fix, all pass after. Screens are from Discourse at 2b08f13 (the merged PR); the behavior is unchanged on main. Code-flow scenes are animated walk-throughs of the real recordings (appmap-diagram + appmap-animated-walkthrough). Voice: ElevenLabs, Sarah, eleven_multilingual_v2, line by line.'
+  soundtrack:
+    src: voiceover
+    sync: true
+scenes:
+- id: intro
+  theme: statement
+  title: Discourse pull request 43843
+  support: Plain-text views of the forum · merged September 21, 2026
+  captions:
+  - text: Discourse is free software for running online forums.
+    durationMs: 3700
+  - text: Pull request 43843 lets you read any list or topic as plain text, by adding .md to the address.
+    durationMs: 7090
+  durationMs: 10790
+- id: latest
+  theme: footage
+  media:
+    kind: image
+    asset: big-latest
+    alt: The list of newest topics as plain text
+    motion: still
+    frame: full
+    fit: contain
+    align: top
+  captions:
+  - text: Here is the list of newest topics as plain text. That part works well.
+    durationMs: 4820
+  durationMs: 4820
+- id: setup
+  theme: statement
+  title: How we checked it
+  support: Docker · a real database · four new tests · nothing mocked
+  captions:
+  - text: We ran a local copy in our own Docker. No live service was touched.
+    durationMs: 4540
+  - text: It used a real database. We wrote four short tests about staff notes, which Discourse calls whispers, and AppMap recorded each one.
+    durationMs: 8620
+  durationMs: 13160
+- id: page
+  theme: footage
+  media:
+    kind: image
+    asset: phone-topic-page
+    alt: The normal topic page for Alex, showing both posts
+    motion: still
+    frame: full
+    fit: contain
+    align: top
+  captions:
+  - text: Alex runs the forum as an administrator, but is not on the staff-note team.
+    durationMs: 4770
+  - text: On the normal page, Alex sees both posts, the staff note included.
+    durationMs: 4820
+  durationMs: 9590
+- id: markdown
+  theme: footage
+  media:
+    kind: image
+    asset: big-admin
+    alt: The plain-text view for Alex, showing one post
+    motion: still
+    frame: full
+    fit: contain
+    align: top
+  captions:
+  - text: In the plain-text view, Alex sees one post. The staff note is missing.
+    durationMs: 5230
+  - text: Two of our four tests fail on this.
+    durationMs: 2630
+  durationMs: 7860
+- id: walk-before
+  theme: console
+  captions:
+  - text: Here is what AppMap recorded. First, the parts of the code involved, and which ones call which.
+    durationMs: 6630
+  - text: The forum's usual rule loads both posts, the staff note included.
+    durationMs: 4490
+  - text: 'Then the plain-text code asks its own question: is Alex on the team?'
+    durationMs: 4820
+  - text: The database says no, so the staff note is dropped.
+    durationMs: 8930
+  durationMs: 24870
+  title: What the code did
+  media:
+    kind: video
+    asset: walk-before
+    alt: Animated walk-through of the recorded code flow before the fix
+    fit: contain
+- id: fix
+  theme: console
+  title: The fix
+  media:
+    kind: image
+    asset: fix-diff
+    alt: The one-line fix in topic_renderer.rb
+    motion: still
+    fit: contain
+  captions:
+  - text: The fix is one line. The plain-text view asks the forum's usual rule, instead of its own.
+    durationMs: 5980
+  durationMs: 5980
+- id: walk-after
+  theme: console
+  captions:
+  - text: AppMap recorded the same test after the fix.
+    durationMs: 3190
+  - text: The plain-text code now asks the usual rule, and Alex gets both posts. All four tests pass.
+    durationMs: 11780
+  durationMs: 14970
+  title: After the fix
+  media:
+    kind: video
+    asset: walk-after
+    alt: Animated walk-through of the recorded code flow after the fix
+    fit: contain
+- id: test
+  theme: statement
+  title: One existing test changes
+  support: spec/requests/markdown_endpoints_spec.rb
+  captions:
+  - text: One existing test expected administrators to miss staff notes here. It changes to match the normal page.
+    durationMs: 6860
+  durationMs: 6860
+- id: outro
+  theme: statement
+  title: Accept this fix?
+  support: appmap-fix branch · four scenario tests
+  captions:
+  - text: The fix and its tests are on the appmap-fix branch.
+    durationMs: 3470
+  - text: Do you want to accept this fix?
+    durationMs: 2120
+  durationMs: 5590

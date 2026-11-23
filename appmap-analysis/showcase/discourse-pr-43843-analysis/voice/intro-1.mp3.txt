@@ -1,0 +1,1 @@
+Pull request 43843 lets you read any list or topic as plain text, by adding  dot M D to the address.

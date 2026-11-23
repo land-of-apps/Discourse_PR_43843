@@ -1,0 +1,1 @@
+It used a real database. We wrote four short tests about staff notes, which Discourse calls whispers, and App Map recorded each one.

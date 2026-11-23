@@ -1,0 +1,1 @@
+One existing test expected administrators to miss staff notes here. It changes to match the normal page.

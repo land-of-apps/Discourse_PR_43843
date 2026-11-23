@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whisper check, after</title>
+<style>
+:root{
+  --bg:#f7f7f5; --card:#ffffff; --ink:#1d1f23; --muted:#6b7078; --line:#c9ccd1;
+  --lane:#e9ebee; --call:#2f5fd0; --sql:#7a4fc4; --err:#c7362f; --err-bg:#fdecea;
+  --ghost:#8a9099; --client:#b7791f; --client-bg:#fff6e6; --ok:#2e7d4f;
+  --add:#2e7d4f; --del:#c7362f; --chg:#b7791f; --mov:#2f7f99;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15171a; --card:#1e2125; --ink:#e7e9ec; --muted:#9aa0a8; --line:#3a3f46;
+    --lane:#262a30; --call:#7aa2ff; --sql:#b896f5; --err:#ff7a70; --err-bg:#3a1f1d;
+    --ghost:#7d838b; --client:#e3a948; --client-bg:#33291a; --ok:#6ccf94;
+    --add:#6ccf94; --del:#ff7a70; --chg:#e3a948; --mov:#6cc3df;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15171a; --card:#1e2125; --ink:#e7e9ec; --muted:#9aa0a8; --line:#3a3f46;
+  --lane:#262a30; --call:#7aa2ff; --sql:#b896f5; --err:#ff7a70; --err-bg:#3a1f1d;
+  --ghost:#7d838b; --client:#e3a948; --client-bg:#33291a; --ok:#6ccf94;
+  --add:#6ccf94; --del:#ff7a70; --chg:#e3a948; --mov:#6cc3df;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:20px 16px 40px}
+main{margin:0 auto}
+h1{font-size:19px;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.diagram{overflow-x:auto;padding:8px 6px}
+.diagram svg{display:block;min-width:600px;width:100%;height:auto}
+
+/* svg text */
+svg text{font-family:inherit;fill:var(--ink);font-size:11.5px}
+svg .mono{font-family:var(--mono)}
+svg .bold{font-weight:700}
+.t-head{font-size:12.5px;font-weight:600;text-anchor:middle}
+.t-headsub{font-size:10.5px;text-anchor:middle;fill:var(--muted)}
+.t-step{font-size:11px;font-weight:700;fill:var(--muted)}
+.t-label{font-size:12px}
+.t-note{font-size:11.5px}
+.t-small{font-size:10.5px}
+.t-muted{fill:var(--muted)}
+.c-call{fill:var(--ink)}
+.c-sql{fill:var(--sql)}
+.c-err,.c-error{fill:var(--err)}
+.c-client{fill:var(--client)}
+.c-info{fill:var(--muted)}
+.c-ok{fill:var(--ok)}
+.d-add{fill:var(--add)} .d-del{fill:var(--del);text-decoration:line-through}
+.d-chg{fill:var(--chg)} .d-mov{fill:var(--mov)}
+
+/* svg shapes */
+.head{fill:var(--lane);stroke:var(--line)}
+.head-client{fill:var(--client-bg);stroke:var(--client);stroke-dasharray:4 3}
+.lifeline{stroke:var(--line);stroke-width:1.2;stroke-dasharray:3 4}
+.setup{fill:var(--lane)}
+.loopbox{fill:none;stroke:var(--line);stroke-dasharray:2 3}
+.act{fill:var(--card);stroke:var(--call)}
+.act-err{fill:var(--err-bg);stroke:var(--err)}
+.note{stroke-width:1}
+.note-client{fill:var(--client-bg);stroke:var(--client)}
+.note-error{fill:var(--err-bg);stroke:var(--err)}
+.note-info{fill:var(--lane);stroke:var(--line)}
+.note-ok{fill:var(--card);stroke:var(--ok)}
+line[class^="s-"],path[class^="s-"]{stroke-width:1.5}
+.s-call{stroke:var(--call)} .s-sql{stroke:var(--sql)} .s-err{stroke:var(--err);stroke-width:1.8}
+.s-client{stroke:var(--client)} .s-add{stroke:var(--add)} .s-del{stroke:var(--del);stroke-dasharray:5 3}
+.s-chg{stroke:var(--chg)} .s-mov{stroke:var(--mov)}
+.dashed{stroke-dasharray:6 4}
+.f-call{fill:var(--call)} .f-sql{fill:var(--sql)} .f-err{fill:var(--err)} .f-client{fill:var(--client)}
+.f-add{fill:var(--add)} .f-del{fill:var(--del)} .f-chg{fill:var(--chg)} .f-mov{fill:var(--mov)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin-top:8px}
+.lg::before{content:"";display:inline-block;width:18px;height:0;border-top:2px solid var(--line);margin-right:6px;vertical-align:middle}
+.lg-call::before{border-color:var(--call)} .lg-sql::before{border-color:var(--sql)}
+.lg-err::before{border-color:var(--err)} .lg-client::before{border-color:var(--client);border-top-style:dashed}
+.lg-loop::before{border-top-style:dotted} .lg-add::before{border-color:var(--add)}
+.lg-del::before{border-color:var(--del);border-top-style:dashed} .lg-chg::before{border-color:var(--chg)}
+.lg-mov::before{border-color:var(--mov)}
+
+</style>
+</head>
+<body>
+<main style="max-width:1455px">
+  <h1>After the fix: the plain-text view uses the forum's usual rule</h1>
+  <p class="sub">AppMap recording of the same scenario test after the one-line fix · appmap-fix branch</p>
+  <div class="card diagram">
+<svg viewBox="0 0 1395 710" role="img" aria-label="After the fix: the plain-text view uses the forum's usual rule">
+<defs>
+<marker id="m-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-call"/></marker>
+<marker id="m-sql" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-sql"/></marker>
+<marker id="m-err" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-err"/></marker>
+<marker id="m-client" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-client"/></marker>
+<marker id="m-add" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-add"/></marker>
+<marker id="m-del" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-del"/></marker>
+<marker id="m-chg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-chg"/></marker>
+<marker id="m-mov" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="f-mov"/></marker>
+</defs>
+<rect x="10" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="80" y="28" class="t-head">test</text>
+<text x="80" y="43" class="t-headsub ">the recorded test</text>
+<line x1="80" y1="50" x2="80" y2="680" class="lifeline"/>
+<rect x="267" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="337" y="35" class="t-head" textLength="128" lengthAdjust="spacingAndGlyphs">HTTP server requests</text>
+<line x1="337" y1="50" x2="337" y2="680" class="lifeline"/>
+<rect x="457" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="527" y="35" class="t-head">controllers</text>
+<line x1="527" y1="50" x2="527" y2="680" class="lifeline"/>
+<rect x="647" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="717" y="35" class="t-head">lib</text>
+<line x1="717" y1="50" x2="717" y2="680" class="lifeline"/>
+<rect x="865" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="935" y="35" class="t-head">guardian</text>
+<line x1="935" y1="50" x2="935" y2="680" class="lifeline"/>
+<rect x="1055" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="1125" y="35" class="t-head">markdown_endpoint</text>
+<line x1="1125" y1="50" x2="1125" y2="680" class="lifeline"/>
+<rect x="1245" y="10" width="140" height="40" rx="7" class="head"/>
+<text x="1315" y="35" class="t-head">Database</text>
+<line x1="1315" y1="50" x2="1315" y2="680" class="lifeline"/>
+<rect x="929" y="214" width="12" height="14" class="act act-call"/>
+<rect x="711" y="180" width="12" height="46" class="act act-call"/>
+<rect x="717" y="316" width="12" height="40" class="act act-call"/>
+<rect x="711" y="286" width="12" height="76" class="act act-call"/>
+<rect x="929" y="562" width="12" height="14" class="act act-call"/>
+<rect x="1119" y="528" width="12" height="118" class="act act-call"/>
+<rect x="521" y="120" width="12" height="532" class="act act-call"/>
+<rect x="331" y="86" width="12" height="572" class="act act-call"/>
+<text x="208.5" y="78" text-anchor="middle" class="t-label mono c-call">GET /t/{slug}/{topic_id.:format}</text>
+<line x1="86" y1="86" x2="330" y2="86" class="s-call" marker-end="url(#m-call)"/>
+<text x="432" y="112" text-anchor="middle" class="t-label mono c-call">show()</text>
+<line x1="343" y1="120" x2="520" y2="120" class="s-call" marker-end="url(#m-call)"/>
+<text x="10" y="146" class="t-step">1 · The usual rule: may Alex see this topic, and its staff notes?</text>
+<text x="622" y="172" text-anchor="middle" class="t-label mono c-call">can_see?()</text>
+<line x1="533" y1="180" x2="710" y2="180" class="s-call" marker-end="url(#m-call)"/>
+<text x="826" y="206" text-anchor="middle" class="t-label mono c-call">can_see_topic?()</text>
+<line x1="723" y1="214" x2="928" y2="214" class="s-call" marker-end="url(#m-call)"/>
+<text x="10" y="252" class="t-step">2 · Both posts are loaded, the staff note included</text>
+<text x="622" y="278" text-anchor="middle" class="t-label mono c-call">filter_posts()</text>
+<line x1="533" y1="286" x2="710" y2="286" class="s-call" marker-end="url(#m-call)"/>
+<path d="M723,306 h40 v18 h-34" fill="none" class="s-call" marker-end="url(#m-call)"/>
+<text x="771" y="319" class="t-label mono">filter_posts_paged()</text>
+<text x="1016" y="342" text-anchor="middle" class="t-label mono c-sql"><title>SELECT &quot;posts&quot;.&quot;id&quot; FROM &quot;posts&quot; WHERE &quot;posts&quot;.&quot;topic_id&quot; = 471 AND &quot;posts&quot;.&quot;post_type&quot; IN (1, 2, 3, 4) ORDER BY &quot;posts&quot;.&quot;sort_order&quot; ASC LIMIT 20 OFFSET 0 /*action='show',application='Discourse',controller='topics',request_path='%2Ft%2Fplanning-the-spring-release%2F471.md',thread_id='4640'*/</title>SELECT &quot;posts&quot;.&quot;id&quot; FROM &quot;posts&quot; WHERE &quot;pos…</text>
+<line x1="723" y1="350" x2="1308" y2="350" class="s-sql" marker-end="url(#m-sql)"/>
+<text x="921" y="388" text-anchor="middle" class="t-label mono c-sql"><title>SELECT &quot;posts&quot;.* FROM &quot;posts&quot; WHERE &quot;posts&quot;.&quot;id&quot; IN (1217, 1218) AND &quot;posts&quot;.&quot;topic_id&quot; = 471 AND &quot;posts&quot;.&quot;post_type&quot; IN (1, 2, 3, 4) ORDER BY &quot;posts&quot;.&quot;sort_order&quot; ASC /*action='show',application='Discourse',controller='topics',request_path='%2Ft%2Fplanning-the-spring-release%2F471.md',thread_id='4640'*/</title>SELECT &quot;posts&quot;.* FROM &quot;posts&quot; WHERE &quot;posts&quot;…</text>
+<line x1="533" y1="396" x2="1308" y2="396" class="s-sql" marker-end="url(#m-sql)"/>
+<rect x="543" y="408" width="272.4" height="60" rx="7" class="note note-ok"/>
+<text x="555" y="426" class="t-note c-ok bold">recorded SQL</text>
+<text x="555" y="442" xml:space="preserve" class="t-note c-ok mono">posts 464 and 465 loaded</text>
+<text x="555" y="458" xml:space="preserve" class="t-note c-ok mono">post types 1 to 4: whispers included</text>
+<text x="10" y="494" class="t-step">3 · The plain-text code now asks the usual rule</text>
+<text x="826" y="520" text-anchor="middle" class="t-label mono c-call">render()</text>
+<line x1="533" y1="528" x2="1118" y2="528" class="s-call" marker-end="url(#m-call)"/>
+<text x="1030" y="554" text-anchor="middle" class="t-label mono c-call">can_see_whispers?()</text>
+<line x1="1125" y1="562" x2="942" y2="562" class="s-call" marker-end="url(#m-call)"/>
+<rect x="865" y="580" width="389.70000000000005" height="60" rx="7" class="note note-ok"/>
+<text x="877" y="598" class="t-note c-ok bold">recorded call</text>
+<text x="877" y="614" xml:space="preserve" class="t-note c-ok mono">Guardian#can_see_whispers?, the topic page's own rule</text>
+<text x="877" y="630" xml:space="preserve" class="t-note c-ok mono">no separate team lookup; Alex gets both posts</text>
+<text x="697.5" y="702" text-anchor="middle" class="t-muted t-small">Calls, SQL and exceptions are from the recording.</text>
+</svg>
+  <div class="legend"><span class="lg lg-call">function call (recorded)</span><span class="lg lg-sql">SQL (recorded)</span></div>
+  </div>
+</main>
+</body>
+</html>

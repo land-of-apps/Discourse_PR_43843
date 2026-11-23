@@ -1,0 +1,91 @@
+{
+ "title": "After the fix: the plain-text view uses the forum's usual rule",
+ "subtitle": "AppMap recording of the same scenario test after the one-line fix \u00b7 appmap-fix branch",
+ "pageTitle": "Whisper check, after",
+ "laneLabels": {
+  "client": {
+   "name": "Alex's request",
+   "sub": "GET /t/\u2026/135.md"
+  }
+ },
+ "hide": [
+  "is_mega_topic?",
+  "can_see_deleted_posts?",
+  "has_deleted?",
+  "custom_default_scopes",
+  "allowed_user_custom_fields",
+  "allowed_post_custom_fields",
+  "preload",
+  "human_user_id?",
+  "can_review_topic?",
+  "authenticated?",
+  "reply_posting_review_required?",
+  "current_post_number",
+  "defer_add_incoming_link",
+  "defer_track_visit",
+  "canonical_path",
+  "current_page_path",
+  "next_page",
+  "prev_page",
+  "visible_tags",
+  "sql:topic_tags",
+  "sql:categories",
+  "sql:watched_words",
+  "sql:incoming_emails",
+  "sql:post_custom_fields",
+  "sql:COUNT(*)",
+  "sql:SELECT 1 AS one FROM \"posts\"",
+  "sql:\"users\".\"id\" IN",
+  "sql:\"group_users\".\"group_id\" FROM",
+  "render_markdown",
+  "matches?",
+  "is_admin?",
+  "avatar_template",
+  "full_url",
+  "text",
+  "convert",
+  "to_markdown",
+  "render#2",
+  "render#3",
+  "render#4",
+  "add_trust_level",
+  "user",
+  "sql:\"topics\".* FROM"
+ ],
+ "steps": [
+  {
+   "at": "can_see?",
+   "heading": "1 \u00b7 The usual rule: may Alex see this topic, and its staff notes?"
+  },
+  {
+   "at": "filter_posts",
+   "heading": "2 \u00b7 Both posts are loaded, the staff note included"
+  },
+  {
+   "at": "render#1",
+   "heading": "3 \u00b7 The plain-text code now asks the usual rule"
+  }
+ ],
+ "notes": [
+  {
+   "after": "sql:\"posts\".\"id\" IN",
+   "kind": "ok",
+   "mono": true,
+   "heading": "recorded SQL",
+   "lines": [
+    "posts 464 and 465 loaded",
+    "post types 1 to 4: whispers included"
+   ]
+  },
+  {
+   "after": "can_see_whispers?",
+   "kind": "ok",
+   "mono": true,
+   "heading": "recorded call",
+   "lines": [
+    "Guardian#can_see_whispers?, the topic page's own rule",
+    "no separate team lookup; Alex gets both posts"
+   ]
+  }
+ ]
+}

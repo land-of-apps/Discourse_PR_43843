@@ -1,0 +1,1 @@
+Here is what App Map recorded. First, the parts of the code involved, and which ones call which.

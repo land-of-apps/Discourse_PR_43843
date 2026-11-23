@@ -51,7 +51,7 @@
   &__second-factor-step,
   &__account-details-step,
   &__user-fields-step,
-  &__complete-step,
+  &__signup-details-step,
   &__pending-approval-step {
     display: flex;
     flex-direction: column;
@@ -89,6 +89,7 @@
       gap: 0.25em 0.5em;
 
       > label,
+      > .code-login-form__field-instructions,
       > .code-login-form__error {
         grid-column: 1 / -1;
       }
@@ -120,7 +121,9 @@
     gap: 0.25em;
   }
 
-  &__name {
+  // Outweigh the base input[type="text"] margin-bottom so the name field's
+  // instructions sit as close to the input as the username field's do.
+  &__name[type="text"] {
     width: 100%;
     margin: 0;
   }
@@ -150,6 +153,22 @@
 
     .avatar {
       display: block;
+    }
+  }
+
+  &__avatar-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 144px;
+    height: 144px;
+    border-radius: 50%;
+    background: var(--primary-low);
+    color: var(--primary-medium);
+
+    .d-icon {
+      width: 50%;
+      height: 50%;
     }
   }
 
@@ -242,6 +261,12 @@
   &__instructions {
     margin: 0;
     color: var(--primary-high);
+  }
+
+  &__field-instructions {
+    font-size: var(--font-down-1);
+    color: var(--primary-medium);
+    overflow-wrap: anywhere;
   }
 
   &__error {

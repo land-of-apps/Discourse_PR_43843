@@ -24,6 +24,7 @@ RSpec.describe "Styleguide Smoke Test" do
       { href: "/atoms/topic-link", title: "Topic Link and Status" },
       { href: "/atoms/segmented-control", title: "Segmented Control (Button toggle group)" },
       { href: "/atoms/shortcut", title: "Shortcut" },
+      { href: "/atoms/design-variables", title: "Design variables" },
     ],
     "molecules" => [
       { href: "/molecules/bread-crumbs", title: "Bread Crumbs" },
@@ -36,6 +37,7 @@ RSpec.describe "Styleguide Smoke Test" do
       { href: "/molecules/navigation-bar", title: "Navigation Bar" },
       { href: "/molecules/navigation-stacked", title: "Navigation Stacked" },
       { href: "/molecules/post-menu", title: "Post Menu" },
+      { href: "/molecules/reorderable-list", title: "Reorderable list" },
       { href: "/molecules/roving-focus", title: "Roving focus" },
       { href: "/molecules/signup-cta", title: "Signup CTA" },
       { href: "/molecules/multi-select", title: "Multi select" },
@@ -236,6 +238,7 @@ RSpec.describe "Styleguide Smoke Test" do
       sign_in(admin)
     end
 
+    # rubocop:disable Discourse/NoIterationOverRSpecDefinitions
     sections.each do |section, items|
       items.each do |item|
         it "renders the #{section}: #{item[:title]} page correctly" do
@@ -245,6 +248,7 @@ RSpec.describe "Styleguide Smoke Test" do
         end
       end
     end
+    # rubocop:enable Discourse/NoIterationOverRSpecDefinitions
   end
 
   context "when the styleguide is enabled for everyone" do

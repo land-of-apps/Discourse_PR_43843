@@ -7,6 +7,7 @@ class Invite::RedeemWithEmailCode
     attribute :invite_key, :string
     attribute :user_fields
     attribute :name, :string
+    attribute :username, :string
 
     before_validation do
       self.invite_key = invite_key.to_s.strip
@@ -17,6 +18,7 @@ class Invite::RedeemWithEmailCode
           {}
         end
       self.name = name.to_s.strip.presence
+      self.username = username.to_s.strip.presence
     end
 
     validates :invite_key, presence: true
@@ -32,6 +34,8 @@ class Invite::RedeemWithEmailCode
   policy :can_register_new_account
   policy :required_fields_provided
   policy :required_full_name_provided
+  policy :required_username_provided
+  policy :username_allowed
 
   try(
     ActiveRecord::RecordInvalid,
@@ -97,9 +101,9 @@ class Invite::RedeemWithEmailCode
     UserField
       .required
       .where(show_on_signup: true)
-      .pluck(:id)
-      .all? do |field_id|
-        value = params.user_fields[field_id.to_s]
+      .includes(:user_field_options)
+      .all? do |field|
+        value = UserCreator.clean_custom_field_values(field, params.user_fields[field.id.to_s])
         value.present? && value != "false"
       end
   end
@@ -108,6 +112,17 @@ class Invite::RedeemWithEmailCode
     return true if existing_user.present?
 
     !Site.full_name_required_for_signup || params.name.present?
+  end
+
+  def required_username_provided(existing_user:, params:)
+    existing_user.present? || params.username.present?
+  end
+
+  def username_allowed(existing_user:, params:)
+    return true if existing_user.present?
+
+    !User.reserved_username?(params.username) &&
+      !UsernameValidator.clashing_with_existing_route?(params.username)
   end
 
   def consume_code(login_code:)
@@ -122,6 +137,7 @@ class Invite::RedeemWithEmailCode
         {
           email: params.email,
           name: params.name,
+          username: params.username,
           user_custom_fields: params.user_fields,
           ip_address: ip_address,
           email_verified: true,
@@ -135,8 +151,8 @@ class Invite::RedeemWithEmailCode
     !user.active?
   end
 
-  def activate_user(user:)
-    user.activate
+  def activate_user(user:, params:)
+    user.activate(params.email)
   end
 
   def welcome_message_pending?(user:)

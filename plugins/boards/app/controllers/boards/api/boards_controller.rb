@@ -24,7 +24,7 @@ module Boards
 
         boards =
           Boards::Board
-            .includes(:columns, :created_by)
+            .includes(:columns)
             .with_any_acl_permissions(guardian, allowed_permissions)
             .order(:name)
             .to_a
@@ -34,16 +34,7 @@ module Boards
             .pluck(:slug)
             .to_set
         tag_name_map = build_tag_name_map(*boards)
-        render json: {
-                 boards:
-                   serialize_data(
-                     boards,
-                     Boards::BoardSerializer,
-                     root: false,
-                     tag_name_map:,
-                     used_slugs:,
-                   ),
-               }
+        render json: { boards: serialize_boards(boards, tag_name_map:, used_slugs:) }
       end
 
       def available
@@ -106,7 +97,7 @@ module Boards
 
         assignments_by_topic = preload_all_assignments(cards, visible_topic_ids)
         topic_users_by_topic = preload_topic_users(cards, visible_topic_ids)
-        tags_by_id = preload_floater_card_tags(cards)
+        tags_by_id = preload_visible_card_tags(cards, visible_topic_ids)
 
         tag_name_map = build_tag_name_map(@board)
         board_columns = @board.columns.to_a
@@ -140,9 +131,18 @@ module Boards
       def create
         raw = board_mutation_params.to_h
 
-        Boards::CreateBoard.call(guardian:, params: raw, raw_board_params: raw) do |result|
+        Boards::CreateBoard.call(
+          service_params.deep_merge(params: raw, raw_board_params: raw),
+        ) do |result|
           on_success { |board:| render json: { board: serialize_board(board) }, status: :created }
-          on_failed_policy(:can_manage) { raise Discourse::InvalidAccess }
+          on_failed_policy(:can_create_board) do |policy|
+            render_json_error(
+              policy.reason,
+              status: :forbidden,
+              html_message: true,
+              skip_error_prefix: true,
+            )
+          end
           on_failed_contract do |contract|
             render json: failed_json.merge(errors: contract.errors.full_messages),
                    status: :bad_request
@@ -155,9 +155,10 @@ module Boards
         raw = board_mutation_params.to_h.except("columns")
 
         Boards::UpdateBoard.call(
-          guardian:,
-          params: raw.merge("id" => params[:id], "client_id" => params[:client_id]),
-          raw_board_params: raw,
+          service_params.deep_merge(
+            params: raw.merge("id" => params[:id], "client_id" => params[:client_id]),
+            raw_board_params: raw,
+          ),
         ) do
           on_success do |board:, cards_removed_count:|
             response = {
@@ -203,42 +204,12 @@ module Boards
         board = Boards::Board.find(params[:id])
         guardian.ensure_can_manage_board!(board)
 
-        new_category_ids = Array(params[:category_ids]).map(&:to_i).reject(&:zero?)
-        new_tag_ids =
-          if params[:tag_names].present?
-            Tag.where(name: Array(params[:tag_names])).pluck(:id)
-          else
-            []
-          end
+        category_ids = Array(params[:category_ids]).map(&:to_i).reject(&:zero?)
+        tag_ids = Tag.visible(guardian).where_name(Array(params[:tag_names])).pluck(:id)
+        cards_to_remove =
+          board.cards.topic_visible_to(guardian).outside_constraints(category_ids:, tag_ids:).count
 
-        cat_empty = new_category_ids.empty?
-        tag_empty = new_tag_ids.empty?
-
-        if cat_empty && tag_empty
-          count = 0
-        else
-          count =
-            DB.query_single(
-              <<~SQL,
-              SELECT COUNT(*) FROM discourse_kanban_cards c
-              JOIN topics t ON t.id = c.topic_id
-              WHERE c.board_id = :board_id AND c.card_type = #{Boards::Card.card_types[:topic]}
-                AND NOT (
-                  (:cat_empty OR t.category_id = ANY(:category_ids))
-                  AND (:tag_empty OR EXISTS (
-                    SELECT 1 FROM topic_tags tt WHERE tt.topic_id = t.id AND tt.tag_id = ANY(:tag_ids)
-                  ))
-                )
-            SQL
-              board_id: board.id,
-              category_ids: "{#{new_category_ids.join(",")}}",
-              tag_ids: "{#{new_tag_ids.join(",")}}",
-              cat_empty: cat_empty,
-              tag_empty: tag_empty,
-            ).first
-        end
-
-        render json: { cards_to_remove: count }
+        render json: { cards_to_remove: }
       end
 
       def archive
@@ -364,7 +335,21 @@ module Boards
         )
       end
 
-      def serialize_boards(boards, tag_name_map:)
+      def serialize_boards(boards, tag_name_map:, used_slugs:)
+        owners_by_board_id =
+          AccessControlList
+            .with_permission(boards, Acl::Permissions::OWNER)
+            .flattened_list
+            .group_by { |entry| entry[:target_id] }
+
+        serialize_data(
+          boards,
+          Boards::BoardSerializer,
+          root: false,
+          tag_name_map:,
+          used_slugs:,
+          owners_by_board_id:,
+        )
       end
 
       def preload_all_assignments(cards, visible_topic_ids)
@@ -384,10 +369,20 @@ module Boards
         TopicUser.lookup_for(current_user, topics)
       end
 
-      def preload_floater_card_tags(cards)
+      def preload_visible_card_tags(cards, visible_topic_ids)
         return {} unless SiteSetting.tagging_enabled
 
-        tag_ids = cards.reject(&:topic?).flat_map(&:tag_ids).uniq
+        tag_ids =
+          cards
+            .flat_map do |card|
+              if card.topic?
+                visible_topic_ids.include?(card.topic_id) ? card.topic&.tags&.map(&:id) : []
+              else
+                card.tag_ids
+              end
+            end
+            .compact
+            .uniq
         return {} if tag_ids.empty?
 
         DiscourseTagging.filter_visible(Tag.where(id: tag_ids), guardian).index_by(&:id)

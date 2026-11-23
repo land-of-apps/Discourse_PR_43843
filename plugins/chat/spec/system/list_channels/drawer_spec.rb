@@ -2,12 +2,13 @@
 
 RSpec.describe "List channels | Drawer" do
   fab!(:current_user, :user)
+  fab!(:admin)
 
   let(:chat) { PageObjects::Pages::Chat.new }
   let(:drawer_page) { PageObjects::Pages::ChatDrawer.new }
 
   before do
-    chat_system_bootstrap
+    chat_system_bootstrap(admin)
     sign_in(current_user)
     chat.prefers_drawer
   end
@@ -68,6 +69,20 @@ RSpec.describe "List channels | Drawer" do
 
       it "sorts by urgent, unread messages or threads first when priority is selected" do
         current_user.user_option.update!(chat_channel_list_sort: "priority")
+        Fabricate(
+          :chat_message,
+          chat_channel: channel_1,
+          user: current_user,
+          created_at: 1.day.ago,
+          use_service: true,
+        )
+        Fabricate(
+          :chat_message,
+          chat_channel: channel_2,
+          user: current_user,
+          created_at: 1.hour.ago,
+          use_service: true,
+        )
         drawer_page.visit_index
 
         Fabricate(
@@ -221,7 +236,7 @@ RSpec.describe "List channels | Drawer" do
         Fabricate(:direct_message_channel, users: [current_user, user_3], threading_enabled: true)
       end
 
-      it "sorts them by latest activity" do
+      it "sorts unread direct messages before read ones when priority is selected" do
         current_user.user_option.update!(chat_channel_list_sort_dms: "priority")
 
         Fabricate(

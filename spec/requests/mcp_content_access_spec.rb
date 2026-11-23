@@ -61,7 +61,7 @@ describe "MCP content access" do
     expect(response.body).not_to include(message.raw)
   end
 
-  it "requires the dedicated moderation and site-setting scopes" do
+  it "requires the dedicated moderation, site-setting, and theme scopes" do
     authorize
     operations = {
       "discourse_get_review_queue_count" => [{}, "mcp:moderation:read"],
@@ -88,6 +88,9 @@ describe "MCP content access" do
         },
         "mcp:site-settings:write",
       ],
+      "discourse_get_theme" => [{ theme_id: -1 }, "mcp:themes:read"],
+      "discourse_create_theme" => [{ name: "Not created" }, "mcp:themes:write"],
+      "discourse_update_theme" => [{ theme_id: 1, name: "Not applied" }, "mcp:themes:write"],
     }
 
     operations.each do |name, (arguments, scope)|
@@ -96,6 +99,150 @@ describe "MCP content access" do
     end
 
     expect(SiteSetting.title).not_to eq("Not applied")
+  end
+
+  it "requires theme write scope even when site-setting scopes are granted" do
+    user.update!(admin: true)
+    authorize("mcp:site-settings:read", "mcp:site-settings:write")
+    theme = Fabricate(:theme)
+
+    call_tool("discourse_create_theme", { name: "Not created" })
+    expect_missing_scope("mcp:themes:write")
+
+    call_tool("discourse_update_theme", { theme_id: theme.id, name: "Not applied" })
+    expect_missing_scope("mcp:themes:write")
+  end
+
+  it "allows theme readers to inspect themes without granting write access" do
+    user.update!(admin: true)
+    authorize("mcp:themes:read")
+    theme = Fabricate(:theme)
+    theme.set_field(target: :common, name: "header", value: "<div>Theme header</div>")
+    theme.save!
+
+    call_tool("discourse_get_theme", { theme_id: theme.id })
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "theme")).to include(
+      "id" => theme.id,
+      "name" => theme.name,
+      "theme_fields" => [include("name" => "header", "value" => "<div>Theme header</div>")],
+    )
+
+    call_tool("discourse_get_theme", { theme_id: -1 })
+    expect(response.parsed_body.dig("result", "structuredContent", "theme", "id")).to eq(-1)
+
+    call_tool("discourse_create_theme", { name: "Not created" })
+    expect_missing_scope("mcp:themes:write")
+    call_tool("discourse_update_theme", { theme_id: theme.id, name: "Not applied" })
+    expect_missing_scope("mcp:themes:write")
+  end
+
+  it "returns component relationships so writers can preserve existing attachments" do
+    user.update!(admin: true)
+    authorize("mcp:themes:read", "mcp:themes:write")
+    existing_component = Fabricate(:theme, component: true)
+    new_component = Fabricate(:theme, component: true)
+    theme = Fabricate(:theme, child_theme_ids: [existing_component.id])
+
+    call_tool("discourse_get_theme", { theme_id: theme.id })
+    theme_json = response.parsed_body.dig("result", "structuredContent", "theme")
+    expect(theme_json["child_theme_ids"]).to contain_exactly(existing_component.id)
+    expect(theme_json["parent_theme_ids"]).to eq([])
+
+    call_tool(
+      "discourse_update_theme",
+      { theme_id: theme.id, child_theme_ids: theme_json["child_theme_ids"] + [new_component.id] },
+    )
+    expect(
+      response.parsed_body.dig("result", "structuredContent", "theme", "child_theme_ids"),
+    ).to contain_exactly(existing_component.id, new_component.id)
+
+    call_tool("discourse_get_theme", { theme_id: existing_component.id })
+    expect(
+      response.parsed_body.dig("result", "structuredContent", "theme", "parent_theme_ids"),
+    ).to contain_exactly(theme.id)
+  end
+
+  it "allows readers to inspect remote theme source" do
+    user.update!(admin: true)
+    authorize("mcp:themes:read")
+    remote_theme = RemoteTheme.create!(remote_url: "https://example.com/theme.git")
+    theme = Fabricate(:theme, remote_theme:)
+    source = "<div>Remote theme header</div>"
+    theme.set_field(target: :common, name: "header", value: source)
+    theme.save!
+
+    call_tool("discourse_get_theme", { theme_id: theme.id })
+
+    expect(response.status).to eq(200)
+    expect(
+      response.parsed_body.dig("result", "structuredContent", "theme", "theme_fields"),
+    ).to contain_exactly(include("name" => "header", "value" => source))
+  end
+
+  it "keeps theme tools admin-only when theme scopes are granted" do
+    authorize("mcp:themes:read", "mcp:themes:write")
+
+    {
+      "discourse_get_theme" => {
+        theme_id: -1,
+      },
+      "discourse_create_theme" => {
+        name: "Not created",
+      },
+      "discourse_update_theme" => {
+        theme_id: -1,
+        user_selectable: true,
+      },
+    }.each do |name, arguments|
+      call_tool(name, arguments)
+      expect(response.status).to eq(403)
+      expect(response.parsed_body.dig("error", "message")).to eq("Not authorized")
+    end
+  end
+
+  it "allows theme writers to attach components to built-in themes" do
+    user.update!(admin: true)
+    authorize("mcp:themes:write")
+    component = Fabricate(:theme, component: true)
+    foundation = Theme.find(-1)
+    horizon = Theme.find(-2)
+
+    call_tool(
+      "discourse_update_theme",
+      { theme_id: foundation.id, child_theme_ids: [component.id] },
+    )
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "isError")).to eq(false)
+    expect(foundation.reload.child_theme_ids).to contain_exactly(component.id)
+
+    call_tool("discourse_update_theme", { theme_id: component.id, parent_theme_ids: [horizon.id] })
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "isError")).to eq(false)
+    expect(component.reload.parent_theme_ids).to contain_exactly(horizon.id)
+  end
+
+  it "returns an actionable tool error for an unknown theme field type" do
+    user.update!(admin: true)
+    authorize("mcp:themes:write")
+    theme = Fabricate(:theme)
+
+    call_tool(
+      "discourse_update_theme",
+      {
+        theme_id: theme.id,
+        theme_fields: [{ name: "unknown_field", target: "common", value: "content" }],
+      },
+    )
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "isError")).to eq(true)
+    expect(response.parsed_body.dig("result", "content", 0, "text")).to include(
+      "No type could be guessed",
+    )
   end
 
   it "does not let a moderation scope bypass Guardian" do
@@ -246,6 +393,310 @@ describe "MCP content access" do
       call_tool(name, arguments)
       aggregate_failures(name) { expect_missing_scope("mcp:private-messages:read") }
     end
+  end
+
+  it "requires private-message read scope for live and soft-deleted private-message drafts" do
+    topic = Fabricate(:topic, user:)
+    topic_draft_key = "topic_#{topic.id}"
+    message_draft_key = "topic_#{message.topic_id}"
+    compose_draft_key = "#{Draft::NEW_PRIVATE_MESSAGE}_#{Time.zone.now.to_i}"
+    private_reply = "Private reply draft"
+    private_title = "Private compose title"
+    private_compose = "Private compose draft"
+    Draft.set(user, topic_draft_key, 0, { reply: "Public topic draft" }.to_json)
+    Draft.set(user, message_draft_key, 0, { reply: private_reply }.to_json)
+    Draft.set(user, compose_draft_key, 0, { title: private_title, reply: private_compose }.to_json)
+    authorize("mcp:drafts:read")
+
+    call_tool("discourse_get_draft", { draft_key: topic_draft_key })
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "data", "reply")).to eq(
+      "Public topic draft",
+    )
+
+    {
+      message_draft_key => private_reply,
+      compose_draft_key => private_compose,
+    }.each do |draft_key, reply|
+      call_tool("discourse_get_draft", { draft_key: })
+      expect_missing_scope("mcp:private-messages:read")
+      expect(response.body).not_to include(reply)
+    end
+    expect(response.body).not_to include(private_title)
+
+    message.topic.trash!
+    call_tool("discourse_get_draft", { draft_key: message_draft_key })
+    expect_missing_scope("mcp:private-messages:read")
+    expect(response.body).not_to include(private_reply)
+
+    authorize("mcp:drafts:read", "mcp:private-messages:read")
+    call_tool("discourse_get_draft", { draft_key: compose_draft_key })
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "data", "reply")).to eq(
+      private_compose,
+    )
+    expect(response.parsed_body.dig("result", "structuredContent", "data", "title")).to eq(
+      private_title,
+    )
+  end
+
+  it "requires private-message write scope for private-message draft mutations" do
+    draft_key = "topic_#{message.topic_id}"
+    original_reply = "Private reply draft"
+    Draft.set(user, draft_key, 0, { reply: original_reply }.to_json)
+    authorize("mcp:drafts:write")
+
+    call_tool(
+      "discourse_save_draft",
+      { draft_key:, reply: "Overwritten without private-message scope", sequence: 0 },
+    )
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(response.parsed_body.dig("error", "message")).to eq("Insufficient scope")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(original_reply)
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 0 })
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:)).to be_present
+
+    authorize("mcp:drafts:write", "mcp:private-messages:write")
+    call_tool("discourse_save_draft", { draft_key:, reply: "Updated private reply", sequence: 0 })
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "saved")).to eq(true)
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 1 })
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "deleted")).to eq(true)
+    expect(Draft.find_by(user:, draft_key:)).to be_nil
+  end
+
+  it "requires private-message write scope for soft-deleted private-message reply drafts" do
+    draft_key = "topic_#{message.topic_id}"
+    original_reply = "Retained private reply draft"
+    Draft.set(user, draft_key, 0, { reply: original_reply }.to_json)
+    message.topic.trash!
+    authorize("mcp:drafts:write")
+
+    call_tool(
+      "discourse_save_draft",
+      { draft_key:, reply: "Overwritten without private-message scope", sequence: 0 },
+    )
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(original_reply)
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 0 })
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(original_reply)
+  end
+
+  it "requires private-message write scope for fixed and suffixed compose keys" do
+    public_draft_key = "topic_#{Fabricate(:topic, user:).id}"
+    compose_keys = [
+      Draft::NEW_PRIVATE_MESSAGE,
+      "#{Draft::NEW_PRIVATE_MESSAGE}_#{Time.zone.now.to_i}",
+    ]
+    authorize("mcp:drafts:write")
+
+    call_tool(
+      "discourse_save_draft",
+      { draft_key: public_draft_key, reply: "Public edit", sequence: 0 },
+    )
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "saved")).to eq(true)
+
+    compose_keys.each do |compose_key|
+      call_tool(
+        "discourse_save_draft",
+        { draft_key: compose_key, reply: "Blocked compose", sequence: 0 },
+      )
+      aggregate_failures(compose_key) do
+        expect_missing_scope("mcp:private-messages:write")
+        expect(Draft.exists?(user_id: user.id, draft_key: compose_key)).to eq(false)
+      end
+
+      call_tool("discourse_delete_draft", { draft_key: compose_key, sequence: 0 })
+      aggregate_failures(compose_key) { expect_missing_scope("mcp:private-messages:write") }
+    end
+
+    authorize("mcp:drafts:write", "mcp:private-messages:write")
+    compose_keys.each do |compose_key|
+      call_tool(
+        "discourse_save_draft",
+        { draft_key: compose_key, reply: "Allowed compose", sequence: 0 },
+      )
+      aggregate_failures(compose_key) do
+        expect(response.status).to eq(200)
+        expect(response.parsed_body.dig("result", "structuredContent", "saved")).to eq(true)
+      end
+    end
+  end
+
+  it "requires private-message read scope before revealing private-message draft state" do
+    private_key = "topic_#{message.topic_id}"
+    compose_key = Draft::NEW_PRIVATE_MESSAGE
+    authorize("mcp:drafts:read")
+
+    [private_key, compose_key].each do |draft_key|
+      call_tool("discourse_get_draft", { draft_key: })
+      aggregate_failures(draft_key) { expect_missing_scope("mcp:private-messages:read") }
+    end
+
+    Draft.set(user, private_key, 0, { reply: "Existing private reply" }.to_json)
+    call_tool("discourse_get_draft", { draft_key: private_key, sequence: 0 })
+    expect_missing_scope("mcp:private-messages:read")
+    expect(response.body).not_to include("Existing private reply")
+  end
+
+  it "requires private-message scopes for drafts that declare a private-message action" do
+    draft_key = Draft::NEW_TOPIC
+    authorize("mcp:drafts:read", "mcp:drafts:write")
+
+    call_tool(
+      "discourse_save_draft",
+      {
+        draft_key:,
+        reply: "Private message body",
+        title: "Private message title",
+        action: "privateMessage",
+        sequence: 0,
+      },
+    )
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.exists?(user_id: user.id, draft_key:)).to eq(false)
+
+    Draft.set(
+      user,
+      draft_key,
+      0,
+      { reply: "Stored private reply", action: "privateMessage" }.to_json,
+    )
+    call_tool("discourse_get_draft", { draft_key: })
+    expect_missing_scope("mcp:private-messages:read")
+    expect(response.body).not_to include("Stored private reply")
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 0 })
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.exists?(user_id: user.id, draft_key:)).to eq(true)
+
+    authorize(
+      "mcp:drafts:read",
+      "mcp:drafts:write",
+      "mcp:private-messages:read",
+      "mcp:private-messages:write",
+    )
+    call_tool("discourse_get_draft", { draft_key: })
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "data", "reply")).to eq(
+      "Stored private reply",
+    )
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 0 })
+    expect(response.status).to eq(200)
+    expect(Draft.exists?(user_id: user.id, draft_key:)).to eq(false)
+  end
+
+  it "requires private-message write scope when overwriting a stored private-message draft" do
+    draft_key = Draft::NEW_TOPIC
+    stored_reply = "Stored private reply"
+    Draft.set(user, draft_key, 0, { reply: stored_reply, action: "privateMessage" }.to_json)
+    authorize("mcp:drafts:read", "mcp:drafts:write")
+
+    call_tool("discourse_save_draft", { draft_key:, reply: "Overwritten reply", sequence: 0 })
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(stored_reply)
+
+    call_tool(
+      "discourse_save_draft",
+      { draft_key:, reply: "Overwritten reply", action: "reply", sequence: 0 },
+    )
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(stored_reply)
+
+    authorize("mcp:drafts:write", "mcp:private-messages:write")
+    call_tool("discourse_save_draft", { draft_key:, reply: "Permitted overwrite", sequence: 0 })
+
+    expect(response.status).to eq(200)
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq("Permitted overwrite")
+  end
+
+  it "requires private-message scopes when a stored draft marks the private-message archetype" do
+    draft_key = "topic_#{Fabricate(:topic, user:).id}"
+    stored_reply = "Stored archetype reply"
+    Draft.set(
+      user,
+      draft_key,
+      0,
+      { reply: stored_reply, action: "reply", archetypeId: "private_message" }.to_json,
+    )
+    authorize("mcp:drafts:read", "mcp:drafts:write")
+
+    call_tool("discourse_save_draft", { draft_key:, reply: "Overwritten reply", sequence: 0 })
+
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(stored_reply)
+
+    call_tool("discourse_get_draft", { draft_key:, sequence: 0 })
+    expect_missing_scope("mcp:private-messages:read")
+    expect(response.body).not_to include(stored_reply)
+
+    call_tool("discourse_delete_draft", { draft_key:, sequence: 0 })
+    expect_missing_scope("mcp:private-messages:write")
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq(stored_reply)
+
+    authorize("mcp:drafts:write", "mcp:private-messages:write")
+    call_tool("discourse_save_draft", { draft_key:, reply: "Permitted overwrite", sequence: 0 })
+
+    expect(response.status).to eq(200)
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq("Permitted overwrite")
+  end
+
+  it "saves stored non-private drafts without private-message scopes" do
+    draft_key = Draft::NEW_TOPIC
+    Draft.set(
+      user,
+      draft_key,
+      0,
+      { reply: "Public draft reply", action: "createTopic", archetypeId: "regular" }.to_json,
+    )
+    authorize("mcp:drafts:write")
+
+    call_tool("discourse_save_draft", { draft_key:, reply: "Updated public reply", sequence: 0 })
+
+    expect(response.status).to eq(200)
+    expect(response.parsed_body.dig("result", "structuredContent", "saved")).to eq(true)
+    expect(Draft.find_by!(user:, draft_key:).parsed_data["reply"]).to eq("Updated public reply")
+  end
+
+  it "excludes bookmarks on trashed private messages without the read scope" do
+    user.update!(admin: true)
+    Group.refresh_automatic_groups_for_user!(user)
+    bookmark =
+      Fabricate(:bookmark, user:, bookmarkable: message, name: "Trashed private bookmark note")
+    message.topic.trash!
+    authorize
+
+    call_tool("discourse_bookmark_list", {})
+
+    expect(response.status).to eq(200)
+    expect(
+      response.parsed_body.dig("result", "structuredContent", "bookmarks").pluck("id"),
+    ).to be_empty
+    expect(response.body).not_to include(bookmark.name)
+
+    authorize("mcp:private-messages:read")
+    call_tool("discourse_bookmark_list", {})
+
+    expect(response.status).to eq(200)
+    expect(
+      response.parsed_body.dig("result", "structuredContent", "bookmarks").pluck("id"),
+    ).to contain_exactly(bookmark.id)
   end
 
   it "requires the read scope for private-message resources and draft prompts" do
@@ -403,6 +854,7 @@ describe "MCP content access" do
   end
 
   it "preserves content access and allows private-message access only with its scopes" do
+    SiteSetting.login_required = true
     public_post = Fabricate(:post, user:)
     unrelated_message = Fabricate(:private_message_post)
     authorize
@@ -463,21 +915,35 @@ describe "MCP content access" do
   it "filters private-message notifications before the limit unless the read scope is granted" do
     public_notification = Fabricate(:notification, user:)
     other_notification = Fabricate(:notification, user:, topic: nil)
+    group_summary_notification =
+      Fabricate(
+        :notification,
+        user:,
+        topic: nil,
+        notification_type: Notification.types[:group_message_summary],
+        data: { group_id: group.id, group_name: group.name, inbox_count: 2 }.to_json,
+      )
     private_notification = Fabricate(:private_message_notification, user:, topic: message.topic)
     authorize
 
-    call_tool("discourse_notification_list", { limit: 2 })
+    call_tool("discourse_notification_list", { limit: 3 })
 
     expect(response.status).to eq(200)
     notifications = response.parsed_body.dig("result", "structuredContent", "notifications")
     expect(notifications.pluck("id")).to eq([other_notification.id, public_notification.id])
+    expect(response.body).not_to include(group.name)
 
     authorize("mcp:private-messages:read")
-    call_tool("discourse_notification_list", { limit: 2 })
+    call_tool("discourse_notification_list", { limit: 3 })
 
     expect(response.status).to eq(200)
     notifications = response.parsed_body.dig("result", "structuredContent", "notifications")
-    expect(notifications.pluck("id")).to eq([private_notification.id, other_notification.id])
+    expect(notifications.pluck("id")).to eq(
+      [private_notification.id, group_summary_notification.id, other_notification.id],
+    )
+    expect(
+      notifications.find { |notification| notification["id"] == group_summary_notification.id },
+    ).to include("data" => include("group_name" => group.name, "inbox_count" => 2))
   end
 
   it "filters private-message bookmarks before the limit unless the read scope is granted" do
@@ -531,5 +997,31 @@ describe "MCP content access" do
     expect(response.parsed_body.dig("result", "structuredContent", "posts").pluck("id")).to eq(
       [message.id],
     )
+  end
+
+  context "when a tool creates a topic that needs approval" do
+    subject(:tool_result) do
+      call_tool(
+        "discourse_create_topic",
+        {
+          title: "A topic made through the MCP endpoint",
+          raw: "A complete topic body for approval.",
+        },
+      )
+      response.parsed_body.dig("result", "structuredContent")
+    end
+
+    before do
+      authorize
+      Fabricate(:watched_word, word: "approval", action: WatchedWord.actions[:require_approval])
+    end
+
+    it "returns the queued state" do
+      expect(tool_result).to include("queued" => true, "topic_id" => nil)
+    end
+
+    it "publishes no topic" do
+      expect { tool_result }.not_to change { Topic.where(user:).count }
+    end
   end
 end

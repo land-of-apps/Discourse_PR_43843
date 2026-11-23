@@ -8,6 +8,7 @@ RSpec.describe Boards::TopicSync do
   fab!(:topic) { Fabricate(:topic, category: category) }
   fab!(:read_group, :group)
   fab!(:write_group, :group)
+  fab!(:co_owner, :user)
 
   before { enable_current_plugin }
 
@@ -56,7 +57,7 @@ RSpec.describe Boards::TopicSync do
     expect(card.column_changed_at).to be_present
   end
 
-  it "publishes created topic cards to board ACL groups" do
+  it "publishes board updates for created topic cards to board ACL groups and owners" do
     tagged_topic = Fabricate(:topic, tags: [tag_a])
     board =
       Boards::Board.create!(
@@ -78,16 +79,23 @@ RSpec.describe Boards::TopicSync do
       permission: "edit",
       groups: [write_group],
     )
+    Fabricate(
+      :access_control_list_with_users,
+      target: board,
+      permission: Acl::Permissions::OWNER,
+      users: [co_owner],
+    )
 
     messages =
       MessageBus.track_publish("/boards/#{board.id}") { described_class.sync_topic(tagged_topic) }
 
     expect(messages.size).to eq(1)
-    expect(messages.first.data[:type]).to eq("card_created")
+    expect(messages.first.data).to eq(type: "board_updated", client_id: nil)
     expect(messages.first.group_ids).to contain_exactly(read_group.id, write_group.id)
+    expect(messages.first.user_ids).to contain_exactly(co_owner.id)
   end
 
-  it "publishes created topic cards without group restrictions for anonymous board ACLs" do
+  it "publishes board updates for created topic cards without group restrictions for anonymous board ACLs" do
     tagged_topic = Fabricate(:topic, tags: [tag_a])
     board =
       Boards::Board.create!(
@@ -103,13 +111,20 @@ RSpec.describe Boards::TopicSync do
       permission: "view",
       allowed_group_ids: [Group::AUTO_GROUPS[:anonymous_users]],
     )
+    Fabricate(
+      :access_control_list_with_users,
+      target: board,
+      permission: Acl::Permissions::OWNER,
+      users: [co_owner],
+    )
 
     messages =
       MessageBus.track_publish("/boards/#{board.id}") { described_class.sync_topic(tagged_topic) }
 
     expect(messages.size).to eq(1)
-    expect(messages.first.data[:type]).to eq("card_created")
+    expect(messages.first.data).to eq(type: "board_updated", client_id: nil)
     expect(messages.first.group_ids).to be_nil
+    expect(messages.first.user_ids).to be_nil
   end
 
   it "does not match topics when board has no constraints" do
@@ -299,7 +314,7 @@ RSpec.describe Boards::TopicSync do
     expect { described_class.remove_topic(topic.id) }.to change { Boards::Card.count }.by(-1)
   end
 
-  it "publishes topic card removals to board ACL groups" do
+  it "publishes topic card removals to board ACL groups and owners" do
     board =
       Boards::Board.create!(
         name: "ACL Remove Board",
@@ -307,28 +322,33 @@ RSpec.describe Boards::TopicSync do
         created_by_id: admin.id,
       )
     column = board.columns.create!(title: "Backlog", position: 0)
-    card =
-      board.cards.create!(
-        topic_id: topic.id,
-        card_type: :topic,
-        column_id: column.id,
-        position: 0,
-        created_by_id: admin.id,
-      )
+    board.cards.create!(
+      topic_id: topic.id,
+      card_type: :topic,
+      column_id: column.id,
+      position: 0,
+      created_by_id: admin.id,
+    )
     Fabricate(
       :access_control_list_with_groups,
       target: board,
       permission: "view",
       groups: [read_group],
     )
+    Fabricate(
+      :access_control_list_with_users,
+      target: board,
+      permission: Acl::Permissions::OWNER,
+      users: [co_owner],
+    )
 
     messages =
       MessageBus.track_publish("/boards/#{board.id}") { described_class.remove_topic(topic.id) }
 
     expect(messages.size).to eq(1)
-    expect(messages.first.data[:type]).to eq("card_deleted")
-    expect(messages.first.data[:card_id]).to eq(card.id)
+    expect(messages.first.data).to eq(type: "board_updated", client_id: nil)
     expect(messages.first.group_ids).to contain_exactly(read_group.id)
+    expect(messages.first.user_ids).to contain_exactly(co_owner.id)
   end
 
   describe "multi-column card semantics" do

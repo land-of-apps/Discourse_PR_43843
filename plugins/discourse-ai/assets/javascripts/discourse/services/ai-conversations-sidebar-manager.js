@@ -11,8 +11,8 @@ import { discoveryHomepageRoute } from "discourse/lib/homepage-router-overrides"
 import { MAIN_PANEL } from "discourse/lib/sidebar/panels";
 import { defaultHomepage } from "discourse/lib/utilities";
 import { i18n } from "discourse-i18n";
-import AiBotSidebarEmptyState from "../components/ai-bot-sidebar-empty-state";
-import AiConversationSidebarContextMenu from "../components/ai-conversation-sidebar-context-menu";
+import AiBotSidebarEmptyState from "../components/ai-bot-sidebar-empty-state.gjs";
+import AiConversationSidebarContextMenu from "../components/ai-conversation-sidebar-context-menu.gjs";
 
 export const AI_CONVERSATIONS_PANEL = "ai-conversations";
 const AI_CONVERSATIONS_HOMEPAGE = "ai-conversations";
@@ -22,6 +22,7 @@ const TITLE_CHANNEL = `/discourse-ai/ai-bot/topic-titles`;
 
 export default class AiConversationsSidebarManager extends Service {
   @service appEvents;
+  @service currentUser;
   @service sidebarState;
   @service messageBus;
   @service routeHistory;
@@ -39,7 +40,6 @@ export default class AiConversationsSidebarManager extends Service {
   page = 0;
   hasMore = true;
   _registered = new Set();
-  _hasScrollListener = false;
   _scrollElement = null;
   _didInit = false;
 
@@ -77,14 +77,17 @@ export default class AiConversationsSidebarManager extends Service {
     this.appEvents.on(
       "discourse-ai:conversations-sidebar-updated",
       this,
-      this._attachScrollListener
+      this.#attachScrollListener
     );
 
-    this._watchForTitleUpdates();
+    if (this.currentUser) {
+      this._watchForTitleUpdates();
+    }
   }
 
   willDestroy() {
     super.willDestroy(...arguments);
+    this.#removeScrollListener();
     this.appEvents.off(
       "discourse-ai:bot-pm-created",
       this,
@@ -93,7 +96,7 @@ export default class AiConversationsSidebarManager extends Service {
     this.appEvents.off(
       "discourse-ai:conversations-sidebar-updated",
       this,
-      this._attachScrollListener
+      this.#attachScrollListener
     );
 
     this.messageBus.unsubscribe(TITLE_CHANNEL);
@@ -121,6 +124,12 @@ export default class AiConversationsSidebarManager extends Service {
     this.sidebarState.setPanel(AI_CONVERSATIONS_PANEL);
     this.sidebarState.setSeparatedMode();
     this.sidebarState.hideSwitchPanelButtons();
+
+    // Anonymous visitors get the panel for its login prompt, but have no
+    // conversations to list.
+    if (!this.currentUser) {
+      return true;
+    }
 
     // don't render sidebar multiple times
     if (this._didInit) {
@@ -161,7 +170,7 @@ export default class AiConversationsSidebarManager extends Service {
       this.appEvents.trigger("discourse-ai:stop-forcing-conversations-sidebar");
     }
 
-    this._removeScrollListener();
+    this.#removeScrollListener();
   }
 
   async fetchMessages() {
@@ -239,30 +248,26 @@ export default class AiConversationsSidebarManager extends Service {
     }
   }
 
-  _attachScrollListener() {
+  #attachScrollListener() {
     const sections = document.querySelector(
       ".sidebar-sections.ai-conversations-panel"
     );
-    this._scrollElement = sections;
 
-    if (this._hasScrollListener || !this._scrollElement) {
+    if (sections === this._scrollElement) {
       return;
     }
 
-    sections.addEventListener("scroll", this._debouncedScrollHandler);
-
-    this._hasScrollListener = true;
+    this.#removeScrollListener();
+    this._scrollElement = sections;
+    sections?.addEventListener("scroll", this._debouncedScrollHandler);
   }
 
-  _removeScrollListener() {
-    if (this._hasScrollListener) {
-      this._scrollElement.removeEventListener(
-        "scroll",
-        this._debouncedScrollHandler
-      );
-      this._hasScrollListener = false;
-      this._scrollElement = null;
-    }
+  #removeScrollListener() {
+    this._scrollElement?.removeEventListener(
+      "scroll",
+      this._debouncedScrollHandler
+    );
+    this._scrollElement = null;
   }
 
   _captureLastKnownAppURL() {

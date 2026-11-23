@@ -12,6 +12,8 @@ module DiscourseCaptcha
 
       @login_code_signup_captcha_verified = true if captcha_required
       super
+    ensure
+      SignupScore.reset
     end
 
     def complete_verified_login_code_signup
@@ -22,6 +24,8 @@ module DiscourseCaptcha
       end
 
       super
+    ensure
+      SignupScore.reset
     end
 
     def verified_login_code_signup_proof
@@ -39,8 +43,8 @@ module DiscourseCaptcha
       return false if matched_user.present? || params[:invite_key].present?
       return false if !registration_via_login_code_open?
 
-      pending_approval_signup?(matched_user) ||
-        (!signup_user_fields_missing? && !signup_full_name_missing?)
+      !pending_approval_signup?(matched_user) && params[:username].present? &&
+        !signup_user_fields_missing? && !signup_full_name_missing?
     end
 
     include CaptchaVerification

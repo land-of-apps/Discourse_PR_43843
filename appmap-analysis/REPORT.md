@@ -88,3 +88,8 @@ ordering effect, not part of the finding.
 The PR's spec (59 examples) runs the plain-text renderer for anonymous users, plain users and
 group members, but never for an administrator outside the whisper group, the one reader for whom
 the two rules disagree.
+
+## Before and after, as AppMap recorded it
+
+The before graph, the code change and the after graph are side by side in
+[`before-after/BEFORE-AFTER.md`](before-after/BEFORE-AFTER.md).
